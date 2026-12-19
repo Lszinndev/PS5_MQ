@@ -1,0 +1,142 @@
+diff --git a/android/app/src/main/java/com/metallic/chiaki/main/MainActivity.kt b/android/app/src/main/java/com/metallic/chiaki/main/MainActivity.kt
+index 9cb1e61..f507344 100644
+--- a/android/app/src/main/java/com/metallic/chiaki/main/MainActivity.kt
++++ b/android/app/src/main/java/com/metallic/chiaki/main/MainActivity.kt
+@@ -31,6 +31,10 @@ class MainActivity : AppCompatActivity()
+ 
+ 	private lateinit var binding: ActivityMainBinding
+ 	private var discoveryMenuItem: MenuItem? = null
++	// P5M: "Jogar" do assistente pede que a lista conecte sozinha ao console
++	// registrado assim que ele aparecer; uma vez so por abertura.
++	private var conectarSozinho = false
++	private var tentouSozinho = false
+ 
+ 	override fun onCreate(savedInstanceState: Bundle?)
+ 	{
+@@ -40,6 +44,7 @@ class MainActivity : AppCompatActivity()
+ 
+ 		title = ""
+ 		setSupportActionBar(binding.toolbar)
++		conectarSozinho = intent.getBooleanExtra(io.github.gblandro.p5m.AssistenteActivity.EXTRA_CONECTAR_SOZINHO, false)
+ 
+ 		binding.floatingActionButton.setOnClickListener {
+ 			expandFloatingActionButton(!binding.floatingActionButton.isExpanded)
+@@ -56,6 +61,12 @@ class MainActivity : AppCompatActivity()
+ 		// P5M: os mesmos dois caminhos, em cartoes a vista (dev.213).
+ 		binding.p5mRegistrar.setOnClickListener { showRegistration() }
+ 		binding.p5mManual.setOnClickListener { addManualConsole() }
++		binding.p5mAjuda.setOnClickListener {
++			startActivity(Intent(this, io.github.gblandro.p5m.AssistenteActivity::class.java))
++		}
++		binding.p5mRegistrar.text = io.github.gblandro.p5m.t("Registrar console", "Register a console")
++		binding.p5mManual.text = io.github.gblandro.p5m.t("Por endereço IP", "Add by address")
++		binding.p5mAjuda.text = io.github.gblandro.p5m.t("Ajuda para conectar", "Help me connect")
+ 
+ 		viewModel = ViewModelProvider(this, viewModelFactory { MainViewModel(getDatabase(this), Preferences(this)) })
+ 			.get(MainViewModel::class.java)
+@@ -69,6 +80,7 @@ class MainActivity : AppCompatActivity()
+ 			if(top)
+ 				binding.hostsRecyclerView.scrollToPosition(0)
+ 			updateEmptyInfo()
++			conectarSeForPedido(it)
+ 		})
+ 
+ 		viewModel.discoveryActive.observe(this, Observer { active ->
+@@ -84,7 +96,14 @@ class MainActivity : AppCompatActivity()
+ 			binding.emptyInfoLayout.visibility = View.VISIBLE
+ 			val discoveryActive = viewModel.discoveryActive.value ?: false
+ 			binding.emptyInfoImageView.setImageResource(if(discoveryActive) R.drawable.ic_discover_on else R.drawable.ic_discover_off)
+-			binding.emptyInfoTextView.setText(if(discoveryActive) R.string.display_hosts_empty_discovery_on_info else R.string.display_hosts_empty_discovery_off_info)
++			binding.emptyInfoTextView.text = if(discoveryActive)
++				io.github.gblandro.p5m.t(
++					"Nenhum console por aqui ainda.\nLigue o PS5 (ou deixe em repouso) no mesmo Wi-Fi do óculos. Se não aparecer, toque em Ajuda para conectar.",
++					"No consoles here yet.\nTurn the PS5 on (or leave it in rest mode) on the same Wi-Fi as the headset. If it does not show up, tap Help me connect.")
++			else
++				io.github.gblandro.p5m.t(
++					"A busca automática está desligada.\nLigue-a no ícone do topo para achar os consoles da sua rede.",
++					"Automatic discovery is off.\nTurn it on with the icon at the top to find consoles on your network.")
+ 		}
+ 		else
+ 			binding.emptyInfoLayout.visibility = View.GONE
+@@ -163,10 +182,8 @@ class MainActivity : AppCompatActivity()
+ 
+ 	private fun showRegistration()
+ 	{
+-		Intent(this, RegistActivity::class.java).also {
+-			it.putRevealExtra(binding.registerButton, binding.rootLayout)
+-			startActivity(it, ActivityOptions.makeSceneTransitionAnimation(this).toBundle())
+-		}
++		// P5M: a tela de registro e a nossa, que acha o console e usa a conta PSN.
++		startActivity(Intent(this, io.github.gblandro.p5m.RegistroActivity::class.java))
+ 	}
+ 
+ 	private fun hostTriggered(host: DisplayHost)
+@@ -175,6 +192,8 @@ class MainActivity : AppCompatActivity()
+ 		if(registeredHost != null)
+ 		{
+ 			fun connect() {
++				// P5M: lembra qual console foi usado, para o "Jogar" do assistente.
++				host.id?.let { id -> getSharedPreferences("p5m_connection", MODE_PRIVATE).edit().putString("last_id", id).apply() }
+ 				val connectInfo = ConnectInfo(host.isPS5, host.host, registeredHost.rpRegistKey, registeredHost.rpKey, Preferences(this).videoProfile)
+ 				// P5M: janela ou imersivo, conforme a preferencia. A escolha
+ 				// mora em codigo nosso para este patch continuar de uma linha.
+@@ -193,7 +212,7 @@ class MainActivity : AppCompatActivity()
+ 		}
+ 		else
+ 		{
+-			Intent(this, RegistActivity::class.java).let {
++			Intent(this, io.github.gblandro.p5m.RegistroActivity::class.java).let {
+ 				it.putExtra(RegistActivity.EXTRA_HOST, host.host)
+ 				it.putExtra(RegistActivity.EXTRA_BROADCAST, false)
+ 				if(host is ManualDisplayHost)
+@@ -203,6 +222,22 @@ class MainActivity : AppCompatActivity()
+ 		}
+ 	}
+ 
++	/**
++	 * P5M: conecta sozinha quando o assistente mandou "Jogar". Escolhe o console
++	 * registrado que foi o ultimo usado; se nunca houve um, so conecta quando ha
++	 * um unico candidato -- entre varios, quem decide e a pessoa, na lista.
++	 */
++	private fun conectarSeForPedido(hosts: List<DisplayHost>)
++	{
++		if(!conectarSozinho || tentouSozinho)
++			return
++		val candidatos = hosts.filter { it is DiscoveredDisplayHost && it.isRegistered }
++		val ultimo = getSharedPreferences("p5m_connection", MODE_PRIVATE).getString("last_id", null)
++		val escolhido = candidatos.firstOrNull { it.id != null && it.id == ultimo } ?: candidatos.singleOrNull() ?: return
++		tentouSozinho = true
++		hostTriggered(escolhido)
++	}
++
+ 	private fun wakeupHost(host: DisplayHost)
+ 	{
+ 		val registeredHost = host.registeredHost ?: return
+diff --git a/android/app/src/main/res/layout/activity_main.xml b/android/app/src/main/res/layout/activity_main.xml
+index 281c263..953bef8 100644
+--- a/android/app/src/main/res/layout/activity_main.xml
++++ b/android/app/src/main/res/layout/activity_main.xml
+@@ -184,6 +184,23 @@
+             android:textColor="#FFFFFF"
+             android:textSize="18sp"
+             android:fontFamily="sans-serif-medium" />
++
++        <TextView
++            android:id="@+id/p5mAjuda"
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_weight="1"
++            android:layout_marginStart="8dp"
++            android:background="@drawable/p5m_vidro"
++            android:focusable="true"
++            android:clickable="true"
++            android:gravity="center"
++            android:minHeight="52dp"
++            android:padding="14dp"
++            android:text="Help me connect"
++            android:textColor="#FFFFFF"
++            android:textSize="18sp"
++            android:fontFamily="sans-serif-medium" />
+     </LinearLayout>
+ 
+ 

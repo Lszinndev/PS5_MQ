@@ -60,7 +60,7 @@ object PainelDeAjuste
 	private val TEXTO = Color.rgb(238, 241, 247)
 	private val SUAVE = Color.rgb(142, 152, 173)
 	private val CABECALHO = Color.rgb(125, 135, 156)
-	private val DESTAQUE = Color.rgb(140, 188, 255)
+	private val DESTAQUE = Color.rgb(196, 181, 253)
 	private val AVISO_TEXTO = Color.rgb(217, 184, 112)
 	private val COR_CRUZ = Color.rgb(127, 180, 238)
 	private val COR_CIRCULO = Color.rgb(255, 122, 122)
@@ -92,7 +92,7 @@ object PainelDeAjuste
 		// descendo, e a borda fina de luz.
 		canvas.drawRoundRect(r, 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
 			shader = android.graphics.LinearGradient(0f, r.top, 0f, r.bottom,
-					Color.argb(240, 14, 26, 50), Color.argb(240, 6, 9, 16), android.graphics.Shader.TileMode.CLAMP)
+					Color.argb(240, 26, 15, 61), Color.argb(240, 9, 5, 18), android.graphics.Shader.TileMode.CLAMP)
 		})
 		canvas.drawRoundRect(r, 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
 			shader = android.graphics.LinearGradient(0f, r.top, 0f, r.top + (r.height() * 0.5f),
@@ -204,7 +204,7 @@ object PainelDeAjuste
 	{
 		if(l.realce)
 			canvas.drawRoundRect(RectF(x0 - 12f, y + 2f, x1 + 12f, y + 76f), 14f, 14f,
-					Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(33, 140, 188, 255) })
+					Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(33, 196, 181, 253) })
 
 		val cx = x0 + 34f
 		val cy = y + 38f
@@ -394,7 +394,7 @@ object PainelDeAjuste
 	{
 		canvas.drawRoundRect(RectF(xDireita - 56f, y + 37f, xDireita, y + 67f), 15f, 15f,
 				Paint(Paint.ANTI_ALIAS_FLAG).apply {
-					color = if(ligada) Color.rgb(60, 127, 224) else Color.argb(41, 255, 255, 255)
+					color = if(ligada) Color.rgb(124, 58, 237) else Color.argb(41, 255, 255, 255)
 				})
 		canvas.drawCircle(if(ligada) xDireita - 15f else xDireita - 41f, y + 52f, 11f,
 				Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })

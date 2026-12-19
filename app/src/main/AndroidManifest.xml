@@ -29,10 +29,15 @@
     <uses-permission android:name="android.permission.REORDER_TASKS" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
-    <!-- A sonda de relatorio HID de saida fala com o DualSense ja pareado.
-         Nao ha varredura nem descoberta: por isso BLUETOOTH_CONNECT sozinha,
-         sem BLUETOOTH_SCAN, que arrastaria pedido de localizacao junto. -->
+    <!-- A sonda de relatorio HID de saida fala com o DualSense ja pareado, e
+         isso so pede BLUETOOTH_CONNECT. A varredura e coisa a parte, so da
+         tela de pareamento (BLUETOOTH_SCAN, logo abaixo). -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Procurar e parear o controle de dentro do app (ParearControleActivity).
+         neverForLocation: a varredura nao serve para saber onde o aparelho
+         esta, entao nao se pede localizacao junto. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
     <!-- Atualizacao em um toque: o app baixa o APK e abre o instalador. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -236,6 +241,50 @@
             android:exported="false"
             android:theme="@android:style/Theme.Material"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize">
+            <intent-filter>
+                <category android:name="com.oculus.intent.category.2D" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Telas de conexao (dev.230): assistente passo a passo, pareamento do
+             controle e registro do console. Abertas pelo lancador e entre si. -->
+        <activity
+            android:name="io.github.gblandro.p5m.AssistenteActivity"
+            android:label="P5M — connect"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|navigation">
+            <intent-filter>
+                <category android:name="com.oculus.intent.category.2D" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="io.github.gblandro.p5m.ParearControleActivity"
+            android:label="P5M — pair controller"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|navigation">
+            <intent-filter>
+                <category android:name="com.oculus.intent.category.2D" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="io.github.gblandro.p5m.RegistroActivity"
+            android:label="P5M — register console"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|navigation">
             <intent-filter>
                 <category android:name="com.oculus.intent.category.2D" />
                 <action android:name="android.intent.action.VIEW" />

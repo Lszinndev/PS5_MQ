@@ -210,6 +210,14 @@ class VrStreamActivity: ComponentActivity()
 	private var lastReceived = 0L
 	private var lastLost = 0L
 	private var lastDropped = 0L
+	// Contadores de video lidos do decodificador (patch 0058). Guardam a leitura
+	// anterior para tirar a diferenca, e o medidor pronto para o redesenho que
+	// cair antes de passar um segundo: a leitura zera o maior intervalo, e ler
+	// duas vezes em seguida mostraria um intervalo falso de zero.
+	private var videoAnterior: LongArray? = null
+	private var videoAnteriorMs = 0L
+	private var videoMedidor: PainelDeAjuste.Medidor? = null
+	private var videoMbps = 0.0
 	// Bitrate automatico: a conta da sessao, fechada no onDestroy. Contadores
 	// proprios, e nao os dos medidores: aqueles so andam com o painel aberto.
 	private var redeRecebidos = -1L
@@ -637,6 +645,11 @@ class VrStreamActivity: ComponentActivity()
 				is QuitEvent ->
 				{
 					Log.i(TAG, "Session ended: ${event.reason} ${event.reasonString ?: ""}")
+					// dev.230: uma queda com erro nao fecha em silencio. O motivo
+					// fica guardado e o menu mostra, na volta, a causa provavel
+					// e o que fazer.
+					if(event.reason.isError)
+						io.github.gblandro.p5m.FalhaDeConexao.registrar(this, event.reason.value, event.reasonString)
 					runOnUiThread { finish() }
 				}
 				// Com a trilha crua saindo, o motor cala.
@@ -2450,7 +2463,13 @@ class VrStreamActivity: ComponentActivity()
 			else
 			{
 				val perda = 100.0 * dLost / total
-				PainelDeAjuste.Medidor("Network", "%.2f%% loss".format(perda), "$total packets/s", when
+				lerVideo()
+				val valor = if(videoMbps > 0.0) "%.1f Mbps".format(java.util.Locale.US, videoMbps)
+						else "%.2f%% loss".format(java.util.Locale.US, perda)
+				val detalheRede = if(videoMbps > 0.0)
+						"%.2f%% loss · $total packets/s".format(java.util.Locale.US, perda)
+					else "$total packets/s"
+				PainelDeAjuste.Medidor("Network", valor, detalheRede, when
 				{
 					perda < 0.5 -> PainelDeAjuste.Estado.BOM
 					perda < 2.0 -> PainelDeAjuste.Estado.ATENCAO
@@ -2470,7 +2489,26 @@ class VrStreamActivity: ComponentActivity()
 				lista += PainelDeAjuste.Medidor("Latency", "%.0f ms".format(perf[12]), "head to photon",
 						if(perf[12] < 40f) PainelDeAjuste.Estado.BOM else PainelDeAjuste.Estado.ATENCAO)
 			}
-			if(perf[0] > 0f)
+			val video = lerVideo()
+			if(video != null)
+			{
+				// Descartes do compositor entram no detalhe do medidor de video:
+				// o painel tem cinco linhas, e fps, decode e descarte contam a
+				// mesma historia -- se o quadro chegou e se ele foi mostrado.
+				var dropDetalhe = ""
+				if(perf[0] > 0f)
+				{
+					val dropped = perf[1].toLong()
+					val delta = (dropped - lastDropped).coerceAtLeast(0L)
+					lastDropped = dropped
+					if(delta > 0L)
+						dropDetalhe = " · $delta dropped"
+				}
+				lista += video.copy(detalhe = video.detalhe + dropDetalhe,
+						estado = if(dropDetalhe.isNotEmpty() && video.estado == PainelDeAjuste.Estado.BOM)
+							PainelDeAjuste.Estado.ATENCAO else video.estado)
+			}
+			else if(perf[0] > 0f)
 			{
 				// Também em diferença: o compositor conta desde que a sessão
 				// abriu, e um descarte de dez minutos atrás não é notícia.
@@ -2514,5 +2552,55 @@ class VrStreamActivity: ComponentActivity()
 			}
 		}
 		return lista
+	}
+
+	/**
+	 * Fps, decode e pior intervalo do ultimo segundo, a partir dos contadores do
+	 * decodificador. Devolve o medidor de video, ou null se a sessao nao tem
+	 * contadores ou se nao passou nenhum quadro na janela (menu parado, pausa).
+	 *
+	 * Tambem calcula [videoMbps] a partir dos bytes que entraram no codec. E o
+	 * bitrate que chegou de verdade, nao o pedido: se os dois divergem, o console
+	 * baixou a taxa por conta propria.
+	 */
+	private fun lerVideo(): PainelDeAjuste.Medidor?
+	{
+		val agora = SystemClock.uptimeMillis()
+		if(videoAnterior != null && agora - videoAnteriorMs < 800L)
+			return videoMedidor
+		val atual = session?.videoStats()
+		if(atual == null || atual.size < 6)
+			return null
+		val antes = videoAnterior
+		val dtMs = agora - videoAnteriorMs
+		videoAnterior = atual
+		videoAnteriorMs = agora
+		if(antes == null || dtMs <= 0L)
+			return null
+		val quadros = (atual[0] - antes[0]).coerceAtLeast(0L)
+		val decodeN = (atual[2] - antes[2]).coerceAtLeast(0L)
+		val decodeUs = (atual[1] - antes[1]).coerceAtLeast(0L)
+		val atrasados = (atual[3] - antes[3]).coerceAtLeast(0L)
+		val bytes = (atual[4] - antes[4]).coerceAtLeast(0L)
+		val intervaloMaxMs = atual[5] / 1000.0
+		videoMbps = bytes * 8.0 / 1000.0 / dtMs
+		if(quadros == 0L)
+		{
+			videoMedidor = null
+			return null
+		}
+		val fps = quadros * 1000.0 / dtMs
+		val decodeMs = if(decodeN > 0L) decodeUs / decodeN / 1000.0 else 0.0
+		val L = java.util.Locale.US
+		videoMedidor = PainelDeAjuste.Medidor("Video",
+				"%.0f fps · %.1f ms".format(L, fps, decodeMs),
+				"worst gap %.0f ms · %d late".format(L, intervaloMaxMs, atrasados),
+				when
+				{
+					atrasados > 5L || decodeMs > 16.0 -> PainelDeAjuste.Estado.RUIM
+					atrasados > 0L || decodeMs > 10.0 || intervaloMaxMs > 40.0 -> PainelDeAjuste.Estado.ATENCAO
+					else -> PainelDeAjuste.Estado.BOM
+				})
+		return videoMedidor
 	}
 }

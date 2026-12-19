@@ -62,7 +62,7 @@ class AcordarConsole(
 	}
 	private val barra = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
 		max = LIMITE_S * 10
-		progressTintList = ColorStateList.valueOf(Estilo.AZUL_CLARO)
+		progressTintList = ColorStateList.valueOf(Estilo.VIOLETA_CLARO)
 		progressBackgroundTintList = ColorStateList.valueOf(Color.argb(60, 255, 255, 255))
 	}
 	private val botoes = LinearLayout(activity).apply {
@@ -76,7 +76,7 @@ class AcordarConsole(
 			orientation = LinearLayout.VERTICAL
 			setPadding(dp(32), dp(28), dp(32), dp(28))
 			background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-					intArrayOf(Color.parseColor("#F0142240"), Color.parseColor("#F205070D"))).apply {
+					intArrayOf(Color.parseColor("#F01A0F3D"), Color.parseColor("#F207040F"))).apply {
 				cornerRadius = dp(Estilo.RAIO + 6).toFloat()
 				setStroke(dp(1).coerceAtLeast(1), Color.argb(70, 255, 255, 255))
 			}
@@ -154,7 +154,7 @@ class AcordarConsole(
 		// O servico de Remote Play sobe um instante depois de o console
 		// responder a busca; conectar no mesmo segundo costuma ser recusado.
 		titulo.text = "$nome is awake"
-		estado.setTextColor(Estilo.AZUL_CLARO)
+		estado.setTextColor(Estilo.VIOLETA_CLARO)
 		estado.text = "Connecting…"
 		barra.isIndeterminate = true
 		botoes.removeAllViews()

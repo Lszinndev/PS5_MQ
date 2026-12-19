@@ -164,8 +164,8 @@ class TecladoPin(private val incorreto: Boolean)
 		// A grade.
 		val x0 = esquerda + larguraTexto + vao
 		val topo = (h - alturaGrade) / 2f
-		val tecla = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 40, 46, 60) }
-		val marcada = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(90, 140, 230) }
+		val tecla = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 44, 32, 78) }
+		val marcada = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(124, 58, 237) }
 		val rotulo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
 			color = Color.rgb(240, 242, 248)
 			textSize = 42f

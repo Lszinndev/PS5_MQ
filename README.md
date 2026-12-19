@@ -134,11 +134,39 @@ the app from the system menu works too, but it kills the process without
 telling the console, and then your PS5 spends a while thinking Remote Play is
 still in use.
 
+### Getting connected
+
+Open **Connect step by step** the first time, or any time something won't
+connect. It checks five things live and shows what is missing, with the fix
+next to it:
+
+1. **Controller.** Pairs it from inside the app (hold Create + PS, tap
+   *Search*). If the system won't let the app scan, it takes you to the Quest
+   Bluetooth settings with the same instructions.
+2. **Wi-Fi.** Band and signal, and a link test to the PS5 (loss and delay) that
+   tells you whether the stutter is the network.
+3. **Console.** Finds the PS5 by itself and lists the PS5 settings that must be
+   on (Remote Play, power on from network, network in rest mode).
+4. **Registration.** Finds the console, uses the PSN account you are signed in
+   with instead of asking for an Account ID, and takes the 8-digit PIN either
+   on the headset or on your phone.
+5. **Play.** Unlocks when nothing is missing, and says what is missing when it
+   doesn't.
+
+**Play** on the main screen connects in one tap: it remembers the last console
+and wakes it from rest mode if needed. When a connection drops, the main screen
+says why in plain words and what to do. If the PS5 still thinks Remote Play is
+in use, it counts down and retries once on its own.
+
+The app speaks Portuguese when the headset is set to Portuguese, English
+otherwise.
+
 ### Pair your controller with the headset, not with the console
 
 This is the thing that trips up almost everyone. A DualSense paired to the PS5 is invisible
-to the Quest, so the app gets no input at all and looks broken. The diagnostics
-screen will tell you that's what happened.
+to the Quest, so the app gets no input at all and looks broken. **Pair controller**
+in the assistant does this for you, and the diagnostics screen will also tell you
+when that is what happened.
 
 ## What's still broken
 

@@ -49,6 +49,12 @@ class LauncherActivity: Activity()
 	private val atualizacoes = mutableListOf<() -> Unit>()
 	private var cartaoDeVersao: LinearLayout? = null
 	private var cartaoDeEnlace: LinearLayout? = null
+	private var cartaoDeProntidao: LinearLayout? = null
+	private var cartaoDeFalha: LinearLayout? = null
+	private var botaoJogar: TextView? = null
+	/** Verdadeiro ate se saber que falta algo: quem esta tudo certo nao espera para jogar. */
+	private var prontoParaJogar = true
+	private val contagem = android.os.Handler(android.os.Looper.getMainLooper())
 	private val enlaceLento by lazy { EnlaceLento(this) }
 	private val repetirEnlace = android.os.Handler(android.os.Looper.getMainLooper())
 	private val conferirEnlace: Runnable = object: Runnable
@@ -99,13 +105,49 @@ class LauncherActivity: Activity()
 			orientation = LinearLayout.VERTICAL
 			cartaoDeEnlace = this
 		})
-		coluna.addView(Estilo.botaoPrincipal(this, "Play") {
+		// Conexao (dev.230): primeiro o que a pessoa precisa saber -- esta tudo
+		// pronto? -- e so depois as acoes. Um toque em "Jogar" acorda o PS5 se
+		// preciso e conecta; a lista de consoles e a saida para quem tem mais de
+		// um console ou quer escolher.
+		coluna.addView(LinearLayout(this).apply {
+			orientation = LinearLayout.VERTICAL
+			cartaoDeFalha = this
+		})
+		coluna.addView(LinearLayout(this).apply {
+			orientation = LinearLayout.VERTICAL
+			cartaoDeProntidao = this
+		})
+		preencherCartaoDeProntidao()
+		// Se falta controle ou registro, "Jogar" nao leva a uma lista vazia: o
+		// rotulo muda e o toque abre o assistente, que resolve o que falta.
+		coluna.addView(Estilo.botaoPrincipal(this, t("Jogar", "Play")) {
+			if(prontoParaJogar)
+				launch(Intent().setClassName(packageName, CHIAKI_MAIN_ACTIVITY)
+						.putExtra(AssistenteActivity.EXTRA_CONECTAR_SOZINHO, true), "the console list")
+			else
+				launch(Intent(this, AssistenteActivity::class.java), "the connection assistant")
+		}.apply {
+			layoutParams = LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(14) }
+			botaoJogar = this
+			text = if(prontoParaJogar) t("Jogar", "Play") else t("Configurar e jogar", "Set up and play")
+		})
+		coluna.addView(navegacao(t("Conectar passo a passo", "Connect step by step"),
+				t("Confere controle, Wi-Fi, console e registro, mostra o que falta e leva direto à solução. "
+						+ "Use na primeira vez ou quando algo não conecta.",
+						"Checks controller, Wi-Fi, console and registration, shows what is missing and takes you to the fix. "
+						+ "Use it the first time or when something will not connect.")) {
+			launch(Intent(this, AssistenteActivity::class.java), "the connection assistant")
+		})
+		coluna.addView(navegacao(t("Lista de consoles", "Console list"),
+				t("Escolher entre vários consoles, registrar um novo ou adicionar por endereço IP.",
+						"Pick between several consoles, register a new one or add one by IP address.")) {
 			launch(Intent().setClassName(packageName, CHIAKI_MAIN_ACTIVITY), "the console list")
-		}.apply { layoutParams = LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(14) } })
-		coluna.addView(navegacao("Remote connection (PSN)",
-				"For playing away from home. The console list finds consoles on your "
-						+ "local network, which does not cross the internet; this reaches the "
-						+ "console through your PSN account.") {
+		})
+		coluna.addView(navegacao(t("Conexão remota (PSN)", "Remote connection (PSN)"),
+				t("Para jogar fora de casa. A lista de consoles acha os consoles da sua rede local, que não atravessa a internet; "
+						+ "esta opção alcança o console pela sua conta PSN.",
+						"For playing away from home. The console list finds consoles on your local network, which does not "
+						+ "cross the internet; this reaches the console through your PSN account.")) {
 			launch(Intent(this, PsnRemoteActivity::class.java), "the remote connection")
 		})
 		// Antes de qualquer ajuste, e nao no rodape: o atalho e a unica forma de
@@ -361,6 +403,143 @@ class LauncherActivity: Activity()
 		cartao.layoutParams = Estilo.margem(this, 0, 16)
 	}
 
+	private fun jogarDeNovo()
+	{
+		FalhaDeConexao.dispensar(this)
+		launch(Intent().setClassName(packageName, CHIAKI_MAIN_ACTIVITY)
+				.putExtra(AssistenteActivity.EXTRA_CONECTAR_SOZINHO, true), "the console list")
+	}
+
+	/**
+	 * Por que a ultima conexao caiu, no topo do menu (dev.230). Antes a tela
+	 * imersiva se fechava e a pessoa voltava ao menu sem nenhuma pista. A causa
+	 * vem em palavras de gente, com uma saida que resolve (ou o assistente).
+	 * Quando o PS5 diz que o Remote Play "ainda esta em uso", ele libera sozinho
+	 * em uns 30 s: o cartao conta o tempo e tenta de novo uma vez, sem a pessoa
+	 * ter de adivinhar quando.
+	 */
+	private fun preencherCartaoDeFalha()
+	{
+		val cartao = cartaoDeFalha ?: return
+		contagem.removeCallbacksAndMessages(null)
+		cartao.removeAllViews()
+		val f = FalhaDeConexao.pendente(this)
+		if(f == null) { cartao.background = null; return }
+		val e = f.explicacao
+		cartao.background = Estilo.arredondado(this, Estilo.ALERTA_FUNDO)
+		cartao.setPadding(dp(18), dp(14), dp(18), dp(16))
+		cartao.layoutParams = Estilo.margem(this, 0, 14)
+		cartao.addView(Pecas.selo(this, Passo.FALHA, t("A última conexão não funcionou", "The last connection failed")))
+		cartao.addView(Pecas.titulo(this, e.titulo).apply { setPadding(0, dp(10), 0, 0) })
+		cartao.addView(Pecas.texto(this, e.causa, Estilo.TEXTO).apply { setPadding(0, dp(6), 0, 0) })
+
+		val principal = when(e.saida)
+		{
+			FalhaDeConexao.Saida.TENTAR_DE_NOVO, FalhaDeConexao.Saida.REINICIAR_PS5 ->
+				(if(e.saida == FalhaDeConexao.Saida.REINICIAR_PS5) t("Já reiniciei, tentar de novo", "Restarted it, try again")
+				else t("Tentar de novo", "Try again")) to { jogarDeNovo() }
+			FalhaDeConexao.Saida.ENTRAR_PSN -> t("Entrar na conta PSN", "Sign in to PSN") to
+					{ launch(Intent(this, PsnRemoteActivity::class.java), "the remote connection") }
+			FalhaDeConexao.Saida.ATUALIZAR -> t("Ver atualizações", "See updates") to { selecionarCategoria?.invoke("Help"); Unit }
+			FalhaDeConexao.Saida.ASSISTENTE -> t("Abrir o assistente", "Open the assistant") to
+					{ launch(Intent(this, AssistenteActivity::class.java), "the connection assistant") }
+		}
+		val botao = Pecas.acao(this, principal.first, principal.second)
+		cartao.addView(botao)
+		if(e.saida != FalhaDeConexao.Saida.ASSISTENTE)
+			cartao.addView(Pecas.acao(this, t("Abrir o assistente de conexão", "Open the connection assistant")) {
+				launch(Intent(this, AssistenteActivity::class.java), "the connection assistant") })
+		cartao.addView(Pecas.acao(this, t("Dispensar", "Dismiss")) { FalhaDeConexao.dispensar(this); preencherCartaoDeFalha() })
+		f.detalhe?.takeIf { it.isNotBlank() }?.let {
+			cartao.addView(Pecas.texto(this, it, Estilo.SECAO).apply { setPadding(0, dp(10), 0, 0) })
+		}
+
+		if(e.espera > 0)
+		{
+			val fim = f.quando + e.espera * 1000L
+			val relogio = object: Runnable
+			{
+				override fun run()
+				{
+					val resta = ((fim - System.currentTimeMillis()) / 1000L).toInt()
+					when
+					{
+						resta > 0 ->
+						{
+							botao.text = t("Tentar de novo (automático em $resta s)", "Try again (automatic in $resta s)")
+							contagem.postDelayed(this, 1000L)
+						}
+						// A espera acabou agora: tenta uma vez. Se o menu so foi aberto
+						// muito depois da queda, nao reconecta sozinho -- a pessoa pode
+						// nem estar de oculos -- e deixa o botao.
+						resta > -20 -> { botao.text = t("Tentando de novo…", "Retrying…"); jogarDeNovo() }
+						else -> Unit
+					}
+				}
+			}
+			contagem.post(relogio)
+		}
+	}
+
+	/**
+	 * "Esta tudo pronto?", respondido antes de qualquer botao (dev.230).
+	 *
+	 * Duas perguntas baratas, que nao precisam da rede: ha controle conectado ao
+	 * headset? ha console registrado? Falta alguma, o cartao diz qual e leva ao
+	 * assistente; nao falta, diz que esta pronto e some do caminho. A parte cara
+	 * (achar o console na rede, medir o Wi-Fi) fica no assistente, a pedido.
+	 */
+	private fun preencherCartaoDeProntidao()
+	{
+		val cartao = cartaoDeProntidao ?: return
+		val temControle = Controles.conectados().isNotEmpty()
+		kotlin.concurrent.thread(name = "p5m-prontidao") {
+			val registrados = try {
+				com.metallic.chiaki.common.getDatabase(this).registeredHostDao().getAll().blockingFirst().size
+			} catch(e: Exception) { -1 }
+			runOnUiThread {
+				if(isDestroyed) return@runOnUiThread
+				val falta = ArrayList<String>()
+				if(!temControle) falta += t("controle", "controller")
+				if(registrados == 0) falta += t("registro do PS5", "PS5 registration")
+				cartao.removeAllViews()
+				if(registrados < 0) { cartao.background = null; return@runOnUiThread }
+				val pronto = falta.isEmpty()
+				prontoParaJogar = pronto
+				botaoJogar?.text = if(pronto) t("Jogar", "Play") else t("Configurar e jogar", "Set up and play")
+				cartao.addView(LinearLayout(this).apply {
+					orientation = LinearLayout.HORIZONTAL
+					gravity = Gravity.CENTER_VERTICAL
+					addView(Pecas.selo(this@LauncherActivity, if(pronto) Passo.OK else Passo.AVISO,
+							if(pronto) t("Pronto para jogar", "Ready to play") else t("Falta configurar", "Setup needed")))
+					addView(TextView(context).apply {
+						text = if(pronto) t("Controle conectado e PS5 registrado.", "Controller connected and PS5 registered.")
+							else t("Falta: ", "Missing: ") + falta.joinToString(", ") + "."
+						setTextColor(Estilo.SECUNDARIO)
+						setTextSize(TypedValue.COMPLEX_UNIT_SP, Estilo.TAM_APOIO)
+						setPadding(dp(14), 0, 0, 0)
+					})
+				})
+				if(!pronto)
+				{
+					cartao.isFocusable = true
+					cartao.isClickable = true
+					cartao.setOnClickListener { launch(Intent(this, AssistenteActivity::class.java), "the connection assistant") }
+					cartao.background = Estilo.tocavel(this)
+					cartao.setPadding(dp(18), dp(14), dp(18), dp(14))
+				}
+				else
+				{
+					cartao.isFocusable = false
+					cartao.isClickable = false
+					cartao.background = null
+					cartao.setPadding(dp(4), dp(2), dp(4), dp(10))
+				}
+				cartao.layoutParams = Estilo.margem(this, 0, 12)
+			}
+		}
+	}
+
 	/**
 	 * O aviso de controle em sniff (ver [EnlaceLento]). Some sozinho quando a
 	 * medida seguinte, a cada 15 s, acha o enlace rapido de novo.
@@ -388,11 +567,14 @@ class LauncherActivity: Activity()
 		super.onResume()
 		repetirEnlace.removeCallbacks(conferirEnlace)
 		repetirEnlace.post(conferirEnlace)
+		preencherCartaoDeProntidao()
+		preencherCartaoDeFalha()
 	}
 
 	override fun onPause()
 	{
 		repetirEnlace.removeCallbacks(conferirEnlace)
+		contagem.removeCallbacksAndMessages(null)
 		super.onPause()
 	}
 
@@ -428,12 +610,17 @@ class LauncherActivity: Activity()
 				paginas[grupo] = mutableListOf()
 			} else paginas.getValue(grupo).add(view)
 		}
+		// As chaves ("Play", "Screen"...) sao identificadores das paginas e nao
+		// mudam; so o que aparece na tela segue a lingua do aparelho.
 		val descricoes = mapOf(
-			"Play" to "Your console, ready when you are.",
-			"Screen" to "How the game looks in the headset.",
-			"Stream" to "What the console sends over the network.",
-			"Controller" to "Haptics, triggers, lights, sound and your in-game shortcut.",
-			"Help" to "Report a problem, diagnostics and project support.")
+			"Play" to t("Seu console, pronto quando você estiver.", "Your console, ready when you are."),
+			"Screen" to t("Como o jogo aparece no óculos.", "How the game looks in the headset."),
+			"Stream" to t("O que o console envia pela rede.", "What the console sends over the network."),
+			"Controller" to t("Vibração, gatilhos, luzes, som e o atalho dentro do jogo.", "Haptics, triggers, lights, sound and your in-game shortcut."),
+			"Help" to t("Relatar um problema, diagnóstico e apoio ao projeto.", "Report a problem, diagnostics and project support."))
+		val rotulos = mapOf(
+			"Play" to t("Jogar", "Play"), "Screen" to t("Tela", "Screen"), "Stream" to t("Transmissão", "Stream"),
+			"Controller" to t("Controle", "Controller"), "Help" to t("Ajuda", "Help"))
 		val titulo = Estilo.titulo(this, "")
 		val subtitulo = Estilo.apoio(this, "").apply { setPadding(0, dp(4), 0, dp(18)) }
 		val conteudo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -458,7 +645,7 @@ class LauncherActivity: Activity()
 		val botoes = linkedMapOf<String, TextView>()
 		fun selecionar(nome: String) {
 			categoria = nome
-			titulo.text = if(nome == "Play") "Let's play" else nome
+			titulo.text = if(nome == "Play") t("Vamos jogar", "Let's play") else (rotulos[nome] ?: nome)
 			subtitulo.text = descricoes[nome]
 			conteudo.removeAllViews()
 			for(view in paginas.getValue(nome)) conteudo.addView(view)
@@ -473,7 +660,7 @@ class LauncherActivity: Activity()
 		for(nome in paginas.keys) {
 			val botao = TextView(this).apply {
 				id = View.generateViewId()
-				text = nome
+				text = rotulos[nome] ?: nome
 				setTextSize(TypedValue.COMPLEX_UNIT_SP, Estilo.TAM_ITEM)
 				typeface = Estilo.MEDIA
 				gravity = Gravity.CENTER_VERTICAL
@@ -496,7 +683,8 @@ class LauncherActivity: Activity()
 			addView(cabecalho())
 			addView(paines, LinearLayout.LayoutParams(-1, 0, 1f))
 			addView(Estilo.ajudaDoControle(context,
-					"D-pad  Move      Cross  Select      Square  Step back      Circle  Back"))
+					t("Direcional  Mover      Cruz  Selecionar      Quadrado  Passo atrás      Círculo  Voltar",
+						"D-pad  Move      Cross  Select      Square  Step back      Circle  Back")))
 		}
 		var largo: Boolean? = null
 		// O painel do Quest muda de tamanho sem onCreate. O onMeasure usa a
@@ -696,7 +884,7 @@ class LauncherActivity: Activity()
 			{
 				!editavel() -> Estilo.SECAO
 				v == "Off" || v == "Unavailable" -> Estilo.SECUNDARIO
-				else -> Estilo.AZUL_CLARO
+				else -> Estilo.VIOLETA_CLARO
 			})
 			val d = degraus?.invoke()
 			pontos.definir(d?.first ?: 0, d?.second ?: 0)
@@ -714,7 +902,7 @@ class LauncherActivity: Activity()
 		private var atual = 0
 		private val d = 8f * context.resources.displayMetrics.density
 		private val g = 5f * context.resources.displayMetrics.density
-		private val aceso = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Estilo.AZUL_CLARO }
+		private val aceso = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Estilo.VIOLETA_CLARO }
 		private val apagado = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(60, 255, 255, 255) }
 
 		fun definir(total: Int, atual: Int)

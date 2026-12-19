@@ -73,7 +73,10 @@ class MenuController private constructor(private val activity: Activity,
 		prepare(root)
 		val focused = root.findFocus()
 		if(focused == null || !focused.isShown || !focused.isEnabled ||
-			(!focused.isClickable && focused is ViewGroup && hasAction(focused))) {
+			// Um contêiner com foco nunca e o destino certo: com itens dentro, o foco
+			// vai ao primeiro item; sem nenhum (lista vazia), o contorno branco
+			// cercava a tela inteira. Em ambos o foco vai ao primeiro item acionavel.
+			(!focused.isClickable && focused is ViewGroup)) {
 			val targets = ArrayList<View>()
 			root.addFocusables(targets, View.FOCUS_FORWARD, View.FOCUSABLES_ALL)
 			targets.firstOrNull { it.isShown && it.isEnabled && it.isClickable }

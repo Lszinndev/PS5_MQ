@@ -1,0 +1,17 @@
+diff --git a/android/app/src/main/java/com/metallic/chiaki/stream/StreamActivity.kt b/android/app/src/main/java/com/metallic/chiaki/stream/StreamActivity.kt
+index 4e76929..5ac93ab 100644
+--- a/android/app/src/main/java/com/metallic/chiaki/stream/StreamActivity.kt
++++ b/android/app/src/main/java/com/metallic/chiaki/stream/StreamActivity.kt
+@@ -366,9 +366,10 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
+ 					{
+ 						dialog?.dismiss()
+ 						val reasonStr = state.reasonString
++						// P5M: a causa provavel e o que fazer, em palavras de gente,
++						// e o motivo tecnico por ultimo (dev.230).
+ 						val dialog = MaterialAlertDialogBuilder(this)
+-							.setMessage(getString(R.string.alert_message_session_quit, state.reason.toString())
+-									+ (if(reasonStr != null) "\n$reasonStr" else ""))
++							.setMessage(io.github.gblandro.p5m.FalhaDeConexao.texto(state.reason.value, reasonStr))
+ 							.setPositiveButton(R.string.action_reconnect) { _, _ ->
+ 								dialog = null
+ 								reconnect()

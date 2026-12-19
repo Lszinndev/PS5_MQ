@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
 import android.view.Gravity
@@ -22,32 +23,39 @@ import android.widget.TextView
  * estava selecionado. Aqui ficam as cores, os tamanhos e as pecas que todas
  * usam.
  *
- * Inspirado no PS5, a pedido do dono, para o app combinar com o console que ele
- * espelha: fundo azul-marinho quase preto com degrade, titulos grandes e finos,
- * cartoes translucidos, o selecionado ganhando contorno branco, e o botao
- * principal que fica branco com texto preto quando o foco chega -- o gesto mais
- * reconhecivel da interface do console. O azul e o da PlayStation. Os
- * cartoes sao de vidro, uma pitada do Liquid Glass da Apple: ver [vidro].
+ * Violeta e degrade (dev.230), a pedido do dono: o fundo vai de um indigo
+ * quase preto ao violeta, os destaques correm do violeta ao magenta, os cartoes
+ * continuam de vidro. Do PS5 ficou o gesto mais reconhecivel: titulos grandes e
+ * finos, o selecionado com contorno branco, e o botao principal que fica branco
+ * com texto preto quando o foco chega.
+ *
+ * Os contrastes foram medidos, nao escolhidos a olho: texto branco sobre o
+ * violeta do botao passa de 5:1, e o texto de apoio passa de 7:1 sobre o fundo.
  */
 object Estilo
 {
-	// Fundo: o degrade do menu do PS5, de quase preto a azul-marinho.
-	val FUNDO_TOPO = Color.parseColor("#0A1428")
-	val FUNDO = Color.parseColor("#05070D")
+	// Fundo: de um indigo profundo a quase preto.
+	val FUNDO_TOPO = Color.parseColor("#1A0F3D")
+	val FUNDO = Color.parseColor("#07040F")
 	val TEXTO = Color.parseColor("#FFFFFF")
-	/** Texto de apoio: 7:1 sobre o fundo, legivel a um metro e meio. */
-	val SECUNDARIO = Color.parseColor("#A9B1BF")
-	/** Rotulo de secao: mais apagado, mas ainda 5:1. */
-	val SECAO = Color.parseColor("#8B95A6")
-	val AZUL = Color.parseColor("#0070D1")
-	val AZUL_FOCO = Color.parseColor("#1A86E8")
+	/** Texto de apoio: mais de 7:1 sobre o fundo, legivel a um metro e meio. */
+	val SECUNDARIO = Color.parseColor("#B9B3D1")
+	/** Rotulo de secao: mais apagado, mas ainda acima de 5:1. */
+	val SECAO = Color.parseColor("#9A93B8")
+	/** O violeta da marca e o par do degrade: violeta -> magenta. */
+	val VIOLETA = Color.parseColor("#7C3AED")
+	val VIOLETA_FOCO = Color.parseColor("#9061F9")
+	val MAGENTA = Color.parseColor("#C026D3")
 	/** Valor ativo e marcador aceso. */
-	val AZUL_CLARO = Color.parseColor("#6FB2FF")
+	val VIOLETA_CLARO = Color.parseColor("#C4B5FD")
 	val CONTORNO_FOCO = Color.WHITE
-	val ALERTA = Color.parseColor("#FF7A7A")
+	val ALERTA = Color.parseColor("#FF8A8A")
 	val ALERTA_FUNDO = Color.argb(90, 180, 40, 60)
-	val DESTAQUE = Color.parseColor("#8CC4FF")
-	val DESTAQUE_FUNDO = Color.argb(80, 0, 112, 209)
+	/** Tudo certo. Verde so para dizer "pronto": a unica cor fora da familia. */
+	val OK = Color.parseColor("#6EE7B7")
+	val OK_FUNDO = Color.argb(70, 16, 120, 84)
+	val DESTAQUE = Color.parseColor("#DDD6FE")
+	val DESTAQUE_FUNDO = Color.argb(80, 124, 58, 237)
 
 	// Quatro degraus de texto, e so. Eram sete, e os de baixo nao se liam no
 	// painel flutuante.
@@ -68,27 +76,36 @@ object Estilo
 		(valor * context.resources.displayMetrics.density).toInt()
 
 	/**
-	 * O fundo: o degrade azul do PS5 e dois brilhos difusos. Os brilhos sao o
-	 * que o vidro dos cartoes "refrata" -- sobre um fundo liso, um cartao
-	 * translucido so pareceria cinza.
+	 * O fundo: o degrade indigo -> preto e dois brilhos difusos, um violeta no
+	 * alto e um magenta embaixo. Os brilhos sao o que o vidro dos cartoes
+	 * "refrata" -- sobre um fundo liso, um cartao translucido so pareceria cinza.
 	 */
 	fun fundoDaTela(): Drawable
 	{
 		val base = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(FUNDO_TOPO, FUNDO))
-		val brilhoAzul = GradientDrawable().apply {
+		val brilhoVioleta = GradientDrawable().apply {
 			gradientType = GradientDrawable.RADIAL_GRADIENT
-			colors = intArrayOf(Color.argb(110, 30, 90, 210), Color.TRANSPARENT)
+			colors = intArrayOf(Color.argb(120, 124, 58, 237), Color.TRANSPARENT)
 			gradientRadius = 900f
 			setGradientCenter(0.15f, 0.05f)
 		}
-		val brilhoRoxo = GradientDrawable().apply {
+		val brilhoMagenta = GradientDrawable().apply {
 			gradientType = GradientDrawable.RADIAL_GRADIENT
-			colors = intArrayOf(Color.argb(70, 90, 60, 200), Color.TRANSPARENT)
+			colors = intArrayOf(Color.argb(80, 192, 38, 211), Color.TRANSPARENT)
 			gradientRadius = 800f
 			setGradientCenter(0.9f, 0.95f)
 		}
-		return android.graphics.drawable.LayerDrawable(arrayOf(base, brilhoAzul, brilhoRoxo))
+		return LayerDrawable(arrayOf(base, brilhoVioleta, brilhoMagenta))
 	}
+
+	/** O degrade da marca, da esquerda para a direita: violeta -> magenta. */
+	fun degradeDaMarca(context: Context, raio: Int = RAIO, esmaecido: Boolean = false): GradientDrawable =
+		GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+				if(esmaecido) intArrayOf(Color.argb(150, 124, 58, 237), Color.argb(150, 192, 38, 211))
+				else intArrayOf(VIOLETA, MAGENTA)).apply {
+			shape = GradientDrawable.RECTANGLE
+			cornerRadius = dp(context, raio).toFloat()
+		}
 
 	fun arredondado(context: Context, cor: Int, raio: Int = RAIO): GradientDrawable =
 		GradientDrawable().apply {
@@ -184,8 +201,8 @@ object Estilo
 	}
 
 	/**
-	 * O botao principal: azul PlayStation parado, branco com texto preto com o
-	 * foco -- como o "Jogar" do console.
+	 * O botao principal: degrade violeta -> magenta parado, branco com texto
+	 * preto com o foco -- como o "Jogar" do console.
 	 */
 	fun botaoPrincipal(context: Context, rotulo: String, onClick: () -> Unit) = TextView(context).apply {
 		text = rotulo
@@ -200,8 +217,8 @@ object Estilo
 		background = StateListDrawable().apply {
 			addState(intArrayOf(android.R.attr.state_focused), arredondado(context, Color.WHITE, 28))
 			addState(intArrayOf(android.R.attr.state_hovered), arredondado(context, Color.WHITE, 28))
-			addState(intArrayOf(android.R.attr.state_pressed), arredondado(context, Color.parseColor("#DDE3EC"), 28))
-			addState(intArrayOf(), arredondado(context, AZUL, 28))
+			addState(intArrayOf(android.R.attr.state_pressed), arredondado(context, Color.parseColor("#E4DDF7"), 28))
+			addState(intArrayOf(), degradeDaMarca(context, 28))
 		}
 		isFocusable = true
 		isClickable = true
@@ -253,7 +270,8 @@ object Estilo
 
 	/** Linha de ajuda dos botoes do controle, no pe das telas. */
 	fun ajudaDoControle(context: Context, texto: String =
-			"D-pad  Move      Cross  Select      Circle  Back") = TextView(context).apply {
+			t("Direcional  Mover      Cruz  Selecionar      Círculo  Voltar",
+				"D-pad  Move      Cross  Select      Circle  Back")) = TextView(context).apply {
 		text = texto
 		setTextColor(SECAO)
 		setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)

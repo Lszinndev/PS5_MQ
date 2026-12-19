@@ -1,0 +1,174 @@
+diff --git a/android/app/src/main/cpp/chiaki-jni.c b/android/app/src/main/cpp/chiaki-jni.c
+index 8b94c119..dc4ef197 100644
+--- a/android/app/src/main/cpp/chiaki-jni.c
++++ b/android/app/src/main/cpp/chiaki-jni.c
+@@ -1086,6 +1086,31 @@ JNIEXPORT jint JNICALL JNI_FCN(sessionJoin)(JNIEnv *env, jobject obj, jlong ptr)
+  * proprio chiaki, e roubar a contagem dele estragaria a decisao que ele toma
+  * com ela.
+  */
++/**
++ * P5M (patch 0058): contadores de video para o HUD.
++ *
++ * Devolve seis longs acumulados: quadros entregues, soma do decode (us),
++ * quadros com decode medido, quadros atrasados (>29 ms), bytes de video e o
++ * maior intervalo entre entregas (us) desde a leitura anterior. Quem le tira a
++ * diferenca entre duas leituras. Um array por leitura, uma vez por segundo.
++ */
++JNIEXPORT jlongArray JNICALL JNI_FCN(sessionVideoStats)(JNIEnv *env, jobject obj, jlong ptr)
++{
++	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
++	if(!session)
++		return NULL;
++	uint64_t v[6];
++	android_chiaki_video_decoder_hud_stats(&session->video_decoder, v);
++	jlong out[6];
++	for(int i = 0; i < 6; i++)
++		out[i] = (jlong)v[i];
++	jlongArray arr = E->NewLongArray(env, 6);
++	if(!arr)
++		return NULL;
++	E->SetLongArrayRegion(env, arr, 0, 6, out);
++	return arr;
++}
++
+ JNIEXPORT jlong JNICALL JNI_FCN(sessionPacketStats)(JNIEnv *env, jobject obj, jlong ptr)
+ {
+ 	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
+diff --git a/android/app/src/main/cpp/video-decoder.c b/android/app/src/main/cpp/video-decoder.c
+index e636e0a4..07742fb2 100644
+--- a/android/app/src/main/cpp/video-decoder.c
++++ b/android/app/src/main/cpp/video-decoder.c
+@@ -98,6 +98,12 @@ ChiakiErrorCode android_chiaki_video_decoder_init(AndroidChiakiVideoDecoder *dec
+ 		decoder->stamp_ns[i] = 0;
+ 	}
+ 	decoder->last_delivery_ns = 0;
++	decoder->hud_frames = 0;
++	decoder->hud_decode_sum_us = 0;
++	decoder->hud_decode_n = 0;
++	decoder->hud_late_frames = 0;
++	decoder->hud_bytes = 0;
++	decoder->hud_gap_max_us = 0;
+ 	p5m_stats_reset(decoder, p5m_now_ns());
+ 	ChiakiErrorCode err = chiaki_mutex_init(&decoder->render_mutex, false);
+ 	if(err != CHIAKI_ERR_SUCCESS)
+@@ -391,6 +397,7 @@ static void p5m_stats_sample(AndroidChiakiVideoDecoder *decoder, uint64_t pts, b
+ 	if(rendered)
+ 	{
+ 		decoder->frames_rendered++;
++		decoder->hud_frames++;
+ 		if(decoder->last_delivery_ns)
+ 		{
+ 			const uint64_t gap_full_us = (now - decoder->last_delivery_ns) / 1000;
+@@ -403,6 +410,10 @@ static void p5m_stats_sample(AndroidChiakiVideoDecoder *decoder, uint64_t pts, b
+ 				goto fim_da_entrega;
+ 			}
+ 			const uint32_t gap_us = (uint32_t)gap_full_us;
++			if(gap_us > decoder->hud_gap_max_us)
++				decoder->hud_gap_max_us = gap_us;
++			if(gap_us > P5M_GAP_LATE_US)
++				decoder->hud_late_frames++;
+ 			decoder->gap_sum_us += gap_us;
+ 			decoder->gap_n++;
+ 			if(gap_us < decoder->gap_min_us)
+@@ -436,6 +447,8 @@ fim_da_entrega:;
+ 		decoder->stamp_pts[slot] = UINT64_MAX;
+ 		decoder->decode_sum_us += dec_us;
+ 		decoder->decode_n++;
++		decoder->hud_decode_sum_us += dec_us;
++		decoder->hud_decode_n++;
+ 		if(dec_us < decoder->decode_min_us)
+ 			decoder->decode_min_us = dec_us;
+ 		if(dec_us > decoder->decode_max_us)
+@@ -478,6 +491,19 @@ fim_da_entrega:;
+ 		__android_log_print(ANDROID_LOG_INFO, "P5MVR", "%s", linha);
+ }
+ 
++void android_chiaki_video_decoder_hud_stats(AndroidChiakiVideoDecoder *decoder, uint64_t out[6])
++{
++	chiaki_mutex_lock(&decoder->stats_mutex);
++	out[0] = decoder->hud_frames;
++	out[1] = decoder->hud_decode_sum_us;
++	out[2] = decoder->hud_decode_n;
++	out[3] = decoder->hud_late_frames;
++	out[4] = decoder->hud_bytes;
++	out[5] = decoder->hud_gap_max_us;
++	decoder->hud_gap_max_us = 0;
++	chiaki_mutex_unlock(&decoder->stats_mutex);
++}
++
+ void android_chiaki_video_decoder_set_render_to_surface(AndroidChiakiVideoDecoder *decoder, bool render)
+ {
+ 	chiaki_mutex_lock(&decoder->render_mutex);
+@@ -551,6 +577,7 @@ bool android_chiaki_video_decoder_video_sample(uint8_t *buf, size_t buf_size, in
+ 		// se quer medir.
+ 		const uint64_t pts = decoder->timestamp_cur;
+ 		chiaki_mutex_lock(&decoder->stats_mutex);
++		decoder->hud_bytes += codec_sample_size;
+ 		decoder->stamp_pts[pts % P5M_STAMP_RING] = pts;
+ 		decoder->stamp_ns[pts % P5M_STAMP_RING] = p5m_now_ns();
+ 		chiaki_mutex_unlock(&decoder->stats_mutex);
+diff --git a/android/app/src/main/cpp/video-decoder.h b/android/app/src/main/cpp/video-decoder.h
+index cdca2c5b..6007d625 100644
+--- a/android/app/src/main/cpp/video-decoder.h
++++ b/android/app/src/main/cpp/video-decoder.h
+@@ -67,6 +67,18 @@ typedef struct android_chiaki_video_decoder_t
+ 	uint32_t decode_unknown;
+ 	// Intervalos grandes demais para serem jitter: a fonte parou.
+ 	uint32_t source_pauses;
++	// P5M (patch 0058): contadores acumulados para o HUD. Os da janela de dez
++	// segundos zeram a cada resumo e so servem ao diario; o HUD le a cada
++	// segundo e tira a diferenca, entao precisa de totais que nao zerem.
++	// Protegidos pelo stats_mutex.
++	uint64_t hud_frames;
++	uint64_t hud_decode_sum_us;
++	uint64_t hud_decode_n;
++	uint64_t hud_late_frames;
++	uint64_t hud_bytes;
++	// Maior intervalo entre entregas desde a ultima leitura do HUD. Este zera
++	// na leitura: um maximo acumulado da sessao inteira nunca desceria.
++	uint32_t hud_gap_max_us;
+ 	int32_t target_width;
+ 	int32_t target_height;
+ 	ChiakiCodec target_codec;
+@@ -76,6 +88,11 @@ ChiakiErrorCode android_chiaki_video_decoder_init(AndroidChiakiVideoDecoder *dec
+ void android_chiaki_video_decoder_fini(AndroidChiakiVideoDecoder *decoder);
+ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder, JNIEnv *env, jobject surface);
+ void android_chiaki_video_decoder_set_render_to_surface(AndroidChiakiVideoDecoder *decoder, bool render);
++// P5M (patch 0058): le os contadores do HUD. out recebe seis valores:
++// quadros entregues, soma do decode (us), quadros com decode medido, quadros
++// entregues com mais de 29 ms de intervalo, bytes de video recebidos e o maior
++// intervalo (us) desde a leitura anterior -- este ultimo zera na leitura.
++void android_chiaki_video_decoder_hud_stats(AndroidChiakiVideoDecoder *decoder, uint64_t out[6]);
+ bool android_chiaki_video_decoder_video_sample(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user);
+ 
+-#endif
+\ No newline at end of file
++#endif
+diff --git a/android/app/src/main/java/com/metallic/chiaki/lib/Chiaki.kt b/android/app/src/main/java/com/metallic/chiaki/lib/Chiaki.kt
+index 8cb33d8c..0ba38f95 100644
+--- a/android/app/src/main/java/com/metallic/chiaki/lib/Chiaki.kt
++++ b/android/app/src/main/java/com/metallic/chiaki/lib/Chiaki.kt
+@@ -106,6 +106,8 @@ private class ChiakiNative
+ 		@JvmStatic external fun sessionSetSurface(ptr: Long, surface: Surface?)
+ 		// P5M: recebidos nos 32 bits altos, perdidos nos baixos.
+ 		@JvmStatic external fun sessionPacketStats(ptr: Long): Long
++		// P5M (patch 0058): contadores de video acumulados, ver Session.videoStats().
++		@JvmStatic external fun sessionVideoStats(ptr: Long): LongArray?
+ 		@JvmStatic external fun sessionSetVideoRenderToSurface(ptr: Long, render: Boolean)
+ 		@JvmStatic external fun sessionHapticsRead(ptr: Long, out: ByteArray): Int
+ 		@JvmStatic external fun sessionMicStart(ptr: Long): Boolean
+@@ -547,6 +549,14 @@ class Session(connectInfo: ConnectInfo, logFile: String?, logVerbose: Boolean)
+ 	 * quem zera e o controle de congestionamento, e roubar a contagem dele
+ 	 * estragaria a decisao que ele toma com ela.
+ 	 */
++	/**
++	 * P5M: contadores acumulados do decodificador, para o HUD. Seis valores:
++	 * quadros entregues, soma do decode (us), quadros com decode medido,
++	 * quadros atrasados (>29 ms), bytes de video e maior intervalo entre
++	 * entregas (us) desde a leitura anterior. Nulo se a sessao nao existe.
++	 */
++	fun videoStats(): LongArray? = ChiakiNative.sessionVideoStats(nativePtr)
++
+ 	fun packetStats(): Pair<Long, Long>
+ 	{
+ 		val packed = ChiakiNative.sessionPacketStats(nativePtr)

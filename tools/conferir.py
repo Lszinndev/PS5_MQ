@@ -300,6 +300,55 @@ def strings_quebradas():
         print(f"  {len(arquivos)} arquivos Kotlin, nenhuma string partida")
 
 
+def sem_o_portugues_de_t(texto):
+    """Apaga o primeiro argumento das chamadas `t("pt", "en")`, mantendo as linhas.
+
+    A interface e em ingles, e continua sendo: o que esta no segundo argumento
+    de `t(...)` e o que aparece em qualquer aparelho. O primeiro e a traducao
+    que so aparece quando o aparelho esta em portugues (ver Txt.kt) -- e e o
+    unico lugar onde portugues dentro de aspas e permitido. O segundo argumento
+    continua sendo varrido, entao um `t("...", "texto em portugues")` pega.
+
+    Anda pelo texto respeitando aspas e parenteses, e nao por regex de linha:
+    o primeiro argumento costuma ser varias strings somadas em varias linhas.
+    """
+    saida = []
+    i, n = 0, len(texto)
+    inicio_t = re.compile(r"(?<![A-Za-z0-9_])t\(")
+    while i < n:
+        m = inicio_t.search(texto, i)
+        if not m:
+            saida.append(texto[i:])
+            break
+        saida.append(texto[i:m.end()])
+        j = m.end()
+        prof, em_str = 0, False
+        k = j
+        while k < n:
+            c = texto[k]
+            if em_str:
+                if c == "\\":
+                    k += 2
+                    continue
+                if c == '"':
+                    em_str = False
+            elif c == '"':
+                em_str = True
+            elif c in "([{":
+                prof += 1
+            elif c in ")]}":
+                if prof == 0:
+                    break
+                prof -= 1
+            elif c == "," and prof == 0:
+                break
+            k += 1
+        # Troca so o texto, preservando as quebras de linha dos numeros de linha.
+        saida.append(re.sub(r"[^\n]", " ", texto[j:k]))
+        i = k
+    return "".join(saida)
+
+
 def interface_em_ingles():
     """Nenhuma string do app pode estar em portugues.
 
@@ -360,7 +409,8 @@ def interface_em_ingles():
     achou = 0
     for f in arquivos:
         with open(f, encoding="utf-8") as fh:
-            for n, linha in enumerate(fh, 1):
+            linhas = sem_o_portugues_de_t(fh.read()).split("\n")
+            for n, linha in enumerate(linhas, 1):
                 t = linha.strip()
                 if t.startswith("//") or t.startswith("*") or t.startswith("/*"):
                     continue
@@ -376,7 +426,14 @@ def interface_em_ingles():
     # Nos patches, so as linhas que nos adicionamos.
     for f in sorted(glob.glob(os.path.join(ROOT, "patches/*.patch"))):
         with open(f, encoding="utf-8", errors="replace") as fh:
-            for n, linha in enumerate(fh, 1):
+            # Nas linhas "+" o primeiro argumento de t(...) tambem e permitido;
+            # as demais linhas passam intactas, para a numeracao nao andar.
+            corpo = fh.read().split("\n")
+            adicionadas = sem_o_portugues_de_t("\n".join(
+                l[1:] if l.startswith("+") and not l.startswith("+++") else "" for l in corpo)).split("\n")
+            linhas = [("+" + a if (o.startswith("+") and not o.startswith("+++")) else o)
+                      for o, a in zip(corpo, adicionadas)]
+            for n, linha in enumerate(linhas, 1):
                 if not linha.startswith("+") or linha.startswith("+++"):
                     continue
                 t = linha[1:].strip()
@@ -394,6 +451,39 @@ def interface_em_ingles():
         print(f"  {len(arquivos)} arquivos e os patches, nada em portugues")
 
 
+def motivos_de_queda():
+    """FalhaDeConexao traduz o motivo da queda pelo NUMERO do enum da libchiaki.
+
+    Se o upstream inserir um valor no meio de ChiakiQuitReason, "RP em uso"
+    passaria a ser explicado como outra coisa -- e a mensagem errada e pior que
+    nenhuma. Aqui os numeros que o Kotlin usa sao conferidos contra os nomes.
+    """
+    print("Motivos de queda")
+    cabecalho = os.path.join(ROOT, "external/chiaki-ng/lib/include/chiaki/session.h")
+    if not os.path.exists(cabecalho):
+        print("  submodulo ausente, nada a conferir")
+        return
+    texto = open(cabecalho, encoding="utf-8").read()
+    corpo = re.search(r"typedef enum \{([^{}]*)\} ChiakiQuitReason;", texto)
+    if not corpo:
+        return erro("session.h: ChiakiQuitReason nao encontrado")
+    nomes = [re.sub(r"//.*", "", l).strip().rstrip(",").strip()
+             for l in corpo.group(1).splitlines()]
+    nomes = [n.replace("CHIAKI_QUIT_REASON_", "") for n in nomes if n]
+    esperados = {3: "SESSION_REQUEST_CONNECTION_REFUSED", 4: "SESSION_REQUEST_RP_IN_USE",
+                 5: "SESSION_REQUEST_RP_CRASH", 6: "SESSION_REQUEST_RP_VERSION_MISMATCH",
+                 8: "CTRL_CONNECT_FAILED", 9: "CTRL_CONNECTION_REFUSED",
+                 11: "STREAM_CONNECTION_REMOTE_DISCONNECTED", 13: "PSN_REGIST_FAILED"}
+    ruins = 0
+    for i, nome in esperados.items():
+        if i >= len(nomes) or nomes[i] != nome:
+            ruins += 1
+            erro(f"FalhaDeConexao.kt usa {i} para {nome}, mas o enum tem "
+                 f"{nomes[i] if i < len(nomes) else 'nada'} nessa posicao")
+    if not ruins:
+        print(f"  {len(esperados)} motivos, todos na posicao que o Kotlin espera")
+
+
 # Nomes de arquivo e chaves de preferencia. Nao aparecem para ninguem, e
 # renomea-los orfanaria o que ja esta gravado no aparelho.
 IGNORADAS = {
@@ -404,7 +494,7 @@ IGNORADAS = {
 
 
 for etapa in (manifesto, strings_quebradas, interface_em_ingles, jni, ciclos,
-              desempenho, raizes, patches):
+              desempenho, raizes, patches, motivos_de_queda):
     etapa()
 
 print()

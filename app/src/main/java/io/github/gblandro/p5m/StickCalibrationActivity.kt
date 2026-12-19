@@ -481,7 +481,7 @@ class StickCalibrationActivity: Activity()
 		private val centro = Paint(Paint.ANTI_ALIAS_FLAG).apply {
 			style = Paint.Style.STROKE
 			strokeWidth = 3f
-			color = Estilo.AZUL_CLARO
+			color = Estilo.VIOLETA_CLARO
 		}
 		private val ponto = Paint(Paint.ANTI_ALIAS_FLAG).apply {
 			color = Estilo.TEXTO
